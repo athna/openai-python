@@ -185,6 +185,16 @@ def test_only_input_annotations_are_resolved() -> None:
     assert function_tool(lookup)({"order_id": "test-order"}) == "test-order"
 
 
+def test_default_factory_receives_original_parameter_names() -> None:
+    def label(
+        title: str,
+        display_title: str = Field(default_factory=lambda data: f"《{data['title']}》"),
+    ) -> str:
+        return display_title
+
+    assert function_tool(label)({"title": "夜雨"}) == "《夜雨》"
+
+
 def test_reserved_parameter_names_and_annotated_constraints() -> None:
     def action(schema: str, dict: int, json: Annotated[int, Field(gt=0)]) -> str:
         return f"{schema}:{dict}:{json}"
