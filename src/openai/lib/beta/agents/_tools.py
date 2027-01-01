@@ -311,6 +311,32 @@ def function_tool(
         default = ... if parameter.default is inspect.Parameter.empty else parameter.default
         field = f"argument_{len(fields)}"
         aliases[field] = parameter.name
+        if (
+            not PYDANTIC_V1
+            and isinstance(default, pydantic.fields.FieldInfo)
+            and getattr(default, "default_factory_takes_validated_data", False)
+            and default.default_factory is not None
+        ):
+            # Validated data is keyed by the synthetic field names above;
+            # present it to the factory under the original parameter names.
+            factory = default.default_factory
+            default = deepcopy(default)
+
+            def _translated_factory(data: dict[str, Any], _factory: Any = factory) -> Any:
+                return _factory(
+                    {aliases[key]: value for key, value in data.items() if key in aliases}
+                )
+
+            # Pydantic infers validated-data factories from a one-argument
+            # signature, so hide the bound factory from inspect.signature.
+            _translated_factory.__signature__ = inspect.Signature(
+                [inspect.Parameter("data", inspect.Parameter.POSITIONAL_OR_KEYWORD)]
+            )
+            default.default_factory = _translated_factory
+            # create_model rebuilds the field from _attributes_set.
+            attributes_set = getattr(default, "_attributes_set", None)
+            if isinstance(attributes_set, dict) and "default_factory" in attributes_set:
+                attributes_set["default_factory"] = _translated_factory
         fields[field] = (annotations[parameter.name], default)
 
     # Use each supported Pydantic version's native validation and schema handling.
